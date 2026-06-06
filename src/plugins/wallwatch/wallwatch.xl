@@ -1,0 +1,18 @@
+#default wallwatch-xall-plugin config.
+
+plug = "daymail/wallwatch_xall"
+
+opts = {
+    theme = {
+        auto = true, #true = dynamic color changes. false = fixed
+        case = "wallpaper", # either wallpaper or kitty
+        source = "~/.local/share/wallpapers", #wallpaper = toplevel wallpaper dir. kitty = toplevel dir with conf files.
+    },
+    border_type = "rounded"
+}
+
+keys = {
+    { "s", mode = "Normal", action = "jump", desc = "Flash selection" }
+    { "k", mode = "Normal", action = "up", desc = "Move upwards in a list"}
+    { "e", mode = "Normal", action = "edit", desc = "Open palette editor"}
+}
