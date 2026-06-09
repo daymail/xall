@@ -39,7 +39,7 @@ struct ColorName{
     value: String
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WallwatchMgr{
     state: Arc<Mutex<ColorRegistryState>>,
     color_cache_path: PathBuf
@@ -80,6 +80,40 @@ impl WallwatchMgr{
                 color_name
             });
         }
+    }
+
+    pub fn register_toplevel_dir(&self, dir: PathBuf){
+        let state_handle = Arc::clone(&self.state);
+        tokio::spawn(async move{
+            let mut dirs = vec![dir.clone()];
+            let extensions = ["jpg", "jpeg", "png", "webp", "mp4", "mkv", "gif"];
+            while let Some(current_dir) = dirs.pop(){
+                if let Ok(entries) = std::fs::read_dir(current_dir){
+                    for entry in entries.flatten(){
+                        let path = entry.path();
+                        if path.is_dir(){
+                            dirs.push(path);
+                        }else if path.is_file(){
+                            if let Some(ext) = path.extension().and_then(|e| e.to_str()){
+                                if extensions.contains(&ext.to_lowercase().as_str()){
+                                    let filename = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                                    let relative_path = path.strip_prefix(&dir).unwrap_or(&path).to_string_lossy().to_string();
+                                    let key = path.to_string_lossy().to_string();
+
+                                    let mut lock = state_handle.lock().unwrap();
+                                    lock.items.entry(key).or_insert(RegisteredWalls{
+                                        filename,
+                                        relative_path,
+                                        seed_hex: "ffffff".to_string(),
+                                        color_name: None
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     pub fn name_fetch(&self){

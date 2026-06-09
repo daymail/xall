@@ -1,3 +1,0 @@
-@wallwatch
-    :borders = rounded
-    :theme_source = wallpaper (either wallpaper or preloaded kitty themes or the defaults)

@@ -1,5 +1,4 @@
 use ratatui::widgets::BorderType;
-
 use crate::core::xconf::{
     ast::{XLValue},
     deserializer::{CfgDeserializer, ExtractOption}

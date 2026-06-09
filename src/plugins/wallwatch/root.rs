@@ -1,11 +1,11 @@
 mod settings; mod data; mod editor;
 use settings::*; use data::*; use editor::*;
 use crate::{
-    core::{XAllContext, id::PluginMetadata, notify::{NotifScope, StatusLevel}, xconf::{ast::{PluginDef, XmKeybind}, deserializer::CfgDeserializer}},
+    core::{XAllContext, id::PluginMetadata, notify::{NotifScope, StatusLevel}, xconf::{ast::{PluginDef, XmKeybind}, deserializer::CfgDeserializer}, theme::ColorExt},
     traits::{AutocompleteItem, DiagnosticPair, KeybindMeta, XAllPlugin},
 };
 use ratatui::{ Frame, layout::{Alignment, Constraint, Direction, Layout, Rect}, prelude::Span, style::{Color, Style, Stylize}, text::Line, widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget}};
-use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}};
+use std::{sync::{Arc, Mutex}, collections::{HashMap, HashSet}, path::{Path, PathBuf}};
 
 #[derive(Debug, Hash, Eq, PartialEq, Clone, Copy)]
 pub enum WallwatchNotice{
@@ -26,7 +26,8 @@ pub struct WallwatchPlugin{
     pub keybindings: Vec<XmKeybind>,
     pub state: Option<WallwatchState>,
     pub editor: PaletteEditor,
-    pub key_map: HashMap<String, String>
+    pub key_map: HashMap<String, String>,
+    pub toplevel_dirs: Arc<Mutex<Vec<PathBuf>>>
 }
 
 impl WallwatchPlugin{
@@ -37,7 +38,8 @@ impl WallwatchPlugin{
             keybindings: Vec::new(),
             state: None,
             editor: PaletteEditor::new(),
-            key_map: HashMap::new()
+            key_map: HashMap::new(),
+            toplevel_dirs: Arc::new(Mutex::new(Vec::new()))
         }
     }
     fn trigger_once(&mut self, notice: WallwatchNotice, ctx: &mut XAllContext, level: StatusLevel, status: &str, msg: &str, ms: u64){
@@ -109,7 +111,7 @@ impl XAllPlugin for WallwatchPlugin {
 
         self.editor.is_open = ctx.state.get("wallwatch", "editor_open") == 1;
         if self.editor.is_open{
-            let area = centered_rect(50, 50, working_area);
+            let area = centered_rect(75,75,working_area);
             self.editor.render_editor(frame, area, ctx);
         }
     }
@@ -198,6 +200,8 @@ impl XAllPlugin for WallwatchPlugin {
 
     fn register_commands(&mut self, ctx: &mut XAllContext){
         let p_id = ctx.plugin_reg_names.get("wallwatch").cloned().unwrap_or(0);
+        let toplevel_dirs = Arc::clone(&self.toplevel_dirs);
+        let mgr_opt = self.state.as_ref().map(|s| s.manager.clone());
         ctx.cli.command_add("new", "Process a new image. :new <path>", p_id, move |c, args|{
             let path = match args.get(0){
                 Some(p) => p.to_string(),
@@ -206,29 +210,37 @@ impl XAllPlugin for WallwatchPlugin {
                     return;
                 }
             };
-            let mut notify = c.notify.clone();
-            tokio::spawn(async move{
-                let out = tokio::process::Command::new("/usr/bin/wallwatch").args(["-w", &path]).output().await;
-                match out{
-                    Ok(res) if res.status.success() =>{
-                        notify.send(StatusLevel::Success, "WW", "New img registered", NotifScope::Exclusive(p_id), 1000);
-                    }
-                    Ok(res) =>{
-                        let err_msg = String::from_utf8_lossy(&res.stderr);
-                        notify.send(StatusLevel::Error, "FAIL", &format!("Process exited: {}", err_msg.trim()), NotifScope::Exclusive(p_id), 3000);
-                    }
-                    Err(e) =>{
-                        notify.send(StatusLevel::Error, "WW-CORE", &format!("Binary fail: {}", e), NotifScope::Exclusive(p_id), 3000);
-                    }
+            let expanded = Self::home_expand(&path);
+            if !expanded.is_dir(){
+                c.notify.send(StatusLevel::Error, "WW", "Provided path is not a valid directory", NotifScope::Exclusive(p_id), 2500);
+                return;
+            }
+            {
+                let mut dirs = toplevel_dirs.lock().unwrap();
+                if !dirs.contains(&expanded){
+                    dirs.push(expanded.clone());
                 }
-            });
+            }
+
+            if let Some(ref mgr) = mgr_opt{
+                mgr.register_toplevel_dir(expanded);
+                c.notify.send(StatusLevel::Success, "WW", "Directory index processing started", NotifScope::Exclusive(p_id), 1500);
+            }else{
+                c.notify.send(StatusLevel::Error, "WW", "Manager runtime state missing", NotifScope::Exclusive(p_id), 2500);
+            }
         });
         ctx.cli.command_add("editor", "Open palette editor", p_id, move |c, _|{
             toggle_editor_state(c);
         });
-        ctx.key.bind_add("e", "Toggle Editor", p_id, |c|{
-            toggle_editor_state(c);
-        });
+        if let Some(bind) = self.keybindings.iter().find(|kb| kb.action == "edit"){
+            ctx.key.bind_add(&bind.key, "Toggle Editor", p_id, |c|{
+                toggle_editor_state(c);
+            });
+        }else{
+            ctx.key.bind_add("e", "Toggle Editor(fallback)", p_id, |c|{
+                toggle_editor_state(c);
+            });
+        }
     }
 }
 

@@ -1,14 +1,7 @@
 use std::{collections::HashMap, io, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::mpsc;
-use ratatui::{
-    Terminal, 
-    backend::CrosstermBackend, 
-    layout::{Alignment, Constraint, Direction, Layout, Rect}, 
-    style::{Modifier, Style, Stylize, Color}, text::{Line, Span}, widgets::{Block, Clear, Paragraph, Wrap, BorderType}};
-use crossterm::{event::{self, Event, KeyCode}};
-use crate::{
-    config::CONFIG, core::{header::Header, context::XAllContext, effect::EffectLifespan, event::XEvent, generated_plugins, notify::{NotifScope, StatusLevel}, xconf::cache::XAllMainConfig}, traits::{InputMode, PluginAction, XAllPlugin}
-};
+use ratatui::{ Terminal, backend::CrosstermBackend, layout::{Alignment, Constraint, Direction, Layout, Rect}, style::{Modifier, Style, Stylize, Color}, text::{Line, Span}, widgets::{Block, Clear, Paragraph, Wrap, BorderType}}; use crossterm::{event::{self, Event, KeyCode}};
+use crate::{ config::CONFIG, core::{header::Header, context::XAllContext, effect::EffectLifespan, event::XEvent, generated_plugins, notify::{NotifScope, StatusLevel}, xconf::cache::XAllMainConfig}, traits::{InputMode, PluginAction, XAllPlugin} };
 
 pub enum Intent{
     Modal(ActiveModal, String),
@@ -88,7 +81,6 @@ impl XAll{
             let lookup_name = p_name.to_lowercase();
             ctx.plugin_reg_names.insert(lookup_name.clone(), id);
             ctx.id.registry.insert(id, meta);
-            plug.register_commands(&mut ctx);
 
             if let Some(user_def) = active_config.active_plugins.get(&lookup_name){
                 if let Err(cfg_err) = plug.config(user_def){
@@ -100,7 +92,7 @@ impl XAll{
                     let desc_str = bind.desc.clone().unwrap_or_else(|| "Custom action mapping".to_string());
                 }
             }
-
+            plug.register_commands(&mut ctx);
             if final_plugins.is_empty(){
                 ctx.active_plugin_id = id;
             }
