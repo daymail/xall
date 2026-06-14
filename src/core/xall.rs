@@ -166,7 +166,7 @@ impl XAll{
                         }
                         ActiveModal::Help =>{
                             if let Some(plugin) = self.loaded_plugins.get(&self.ctx.active_plugin_id){
-                                for line in plugin.help_docs(){
+                                for line in plugin.help(){
                                     self.modal.lines.push(Line::from(vec![Span::styled(format!(" {}", line), Style::default().fg(theme.text))]));
                                 }
                             }
@@ -329,8 +329,18 @@ impl XAll{
                                     _ => {}
                                 }
                             }else{
-                                let active_plug_ref = self.loaded_plugins.get(&self.ctx.active_plugin_id);
-                                if let PluginAction::Quit = self.ctx.handle_key_input(key_event, active_plug_ref) {break;}
+                                let mut plugin_intercepted = false;
+                                if self.ctx.active_plugin_id != 0{
+                                    if let Some(plugin) = self.loaded_plugins.get_mut(&self.ctx.active_plugin_id){
+                                        plugin_intercepted = plugin.handle_keys(key_event, &mut self.ctx);
+                                    }
+                                }
+                                if !plugin_intercepted{
+                                    let active_plugin_ref = self.loaded_plugins.get(&self.ctx.active_plugin_id);
+                                    if let PluginAction::Quit = self.ctx.handle_key_input(key_event, active_plugin_ref){
+                                        break;
+                                    }
+                                }
                             }
                         }
                     }
@@ -411,58 +421,59 @@ impl XAll{
 
                         let current_theme = self.ctx.theme.current();
                         if let InputMode::Interface = self.ctx.input_mode{
-                            if self.ctx.autocomplete.is_active && !self.ctx.autocomplete.matches.is_empty(){
-                                let total_matches = self.ctx.autocomplete.matches.len();
-                                let max_height = std::cmp::min(total_matches, 8) as u16; //max items in fzf list
-                                let frame_height = max_height + 2;
-                                let popup_area = Rect{
-                                    x: workspace.x + 1,
-                                    y: workspace.y + workspace.height.saturating_sub(frame_height),
-                                    width: std::cmp::min(workspace.width.saturating_sub(2), 65),
-                                    height: frame_height
-                                };
-                                frame.render_widget(Clear, popup_area);
+                            if !self.ctx.input_buffer.is_empty(){
+                                if self.ctx.autocomplete.is_active && !self.ctx.autocomplete.matches.is_empty(){
+                                        let total_matches = self.ctx.autocomplete.matches.len();
+                                        let max_height = std::cmp::min(total_matches, 8) as u16; //max items in fzf list
+                                        let frame_height = max_height + 2;
+                                        let popup_area = Rect{
+                                            x: workspace.x + 1,
+                                            y: workspace.y + workspace.height.saturating_sub(frame_height),
+                                            width: std::cmp::min(workspace.width.saturating_sub(2), 65),
+                                            height: frame_height
+                                        };
+                                        frame.render_widget(Clear, popup_area);
 
-                                let start_idx = self.ctx.autocomplete.selected_idx.saturating_sub(2);
-                                let visible_slice = self.ctx.autocomplete.matches.iter().skip(start_idx).take(max_height as usize);
+                                        let start_idx = self.ctx.autocomplete.selected_idx.saturating_sub(2);
+                                        let visible_slice = self.ctx.autocomplete.matches.iter().skip(start_idx).take(max_height as usize);
 
-                                let mut lines = Vec::new();
-                                for(i, item) in visible_slice.enumerate(){
-                                    let current_idx = start_idx + i;
-                                    let is_selected = current_idx == self.ctx.autocomplete.selected_idx;
-                                    let style = if is_selected{
-                                        Style::default().bg(current_theme.secondary).fg(current_theme.bg)
-                                    }else{
-                                        Style::default().fg(current_theme.text)
-                                    };
+                                        let mut lines = Vec::new();
+                                        for(i, item) in visible_slice.enumerate(){
+                                            let current_idx = start_idx + i;
+                                            let is_selected = current_idx == self.ctx.autocomplete.selected_idx;
+                                            let style = if is_selected{
+                                                Style::default().bg(current_theme.secondary).fg(current_theme.bg)
+                                            }else{
+                                                Style::default().fg(current_theme.text)
+                                            };
 
-                                    let search = &self.ctx.input_buffer[1..];
-                                    let display_str = item.display.to_lowercase();
-                                    let mut spans = vec![Span::styled(format!(" {} ", item.icon), style)];
+                                            let search = if self.ctx.input_buffer.is_empty() {""}else{&self.ctx.input_buffer[1..]};
+                                            let display_str = item.display.to_lowercase();
+                                            let mut spans = vec![Span::styled(format!(" {} ", item.icon), style)];
 
-                                    let pattern = search.split('/').last().unwrap_or(search).to_lowercase();
+                                            let pattern = search.split('/').last().unwrap_or(search).to_lowercase();
 
-                                    if !pattern.is_empty() && display_str.contains(&pattern){
-                                        let pos = display_str.find(&pattern).unwrap();
-                                        spans.push(Span::styled(&item.display[..pos], style));
-                                        spans.push(Span::styled(&item.display[pos..pos + pattern.len()], style.fg(current_theme.primary).add_modifier(Modifier::BOLD)));
-                                        spans.push(Span::styled(&item.display[pos + pattern.len()..], style));
-                                    }else{
-                                        spans.push(Span::styled(&item.display, style));
-                                    };
-                                    lines.push(Line::from(spans));
+                                            if !pattern.is_empty() && display_str.contains(&pattern){
+                                                let pos = display_str.find(&pattern).unwrap();
+                                                spans.push(Span::styled(&item.display[..pos], style));
+                                                spans.push(Span::styled(&item.display[pos..pos + pattern.len()], style.fg(current_theme.primary).add_modifier(Modifier::BOLD)));
+                                                spans.push(Span::styled(&item.display[pos + pattern.len()..], style));
+                                            }else{
+                                                spans.push(Span::styled(&item.display, style));
+                                            };
+                                            lines.push(Line::from(spans));
+                                        }
+                                            let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::default().fg(current_theme.secondary)).bg(current_theme.surface);
+                                            frame.render_widget(Paragraph::new(lines).block(block), popup_area);
+                                    }
+                                    let icon = if self.ctx.input_buffer.starts_with('/') { " 󰍉 " } else { "  " };
+                                    let input_row = Line::from(vec![
+                                        Span::styled(icon, Style::default().fg(current_theme.secondary).add_modifier(Modifier::BOLD)),
+                                        Span::styled(self.ctx.input_buffer.clone(), Style::default().fg(current_theme.text))
+                                    ]);
+                                    frame.render_widget(Paragraph::new(input_row).bg(current_theme.surface), footer);
                                 }
-                                    let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::default().fg(current_theme.secondary)).bg(current_theme.surface);
-                                    frame.render_widget(Paragraph::new(lines).block(block), popup_area);
-                                }
-                                let icon = if self.ctx.input_buffer.starts_with('/') { " 󰍉 " } else { "  " };
-                                let input_row = Line::from(vec![
-                                    Span::styled(icon, Style::default().fg(current_theme.secondary).add_modifier(Modifier::BOLD)),
-                                    Span::styled(self.ctx.input_buffer.clone(), Style::default().fg(current_theme.text))
-                                ]);
-                                frame.render_widget(Paragraph::new(input_row).bg(current_theme.surface), footer);
                             }
-
                         if self.modal.active != ActiveModal::None{
                             let popup_area = self.centered_rect(75, 60, workspace);
                             frame.render_widget(Clear, popup_area);

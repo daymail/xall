@@ -1,8 +1,22 @@
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}};
 use serde::{Deserialize, Serialize};
+use ratatui::style::Color;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ColorNameCache(HashMap<String, String>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WallScheme{
+    pub colors: HashMap<String, String>,
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub theme: String,
+    #[serde(default)]
+    pub variant: String
+}
 
 #[derive(Debug, Clone)]
 pub struct RegisteredWalls{
@@ -14,12 +28,24 @@ pub struct RegisteredWalls{
 
 #[derive(Debug, Clone, Default)]
 pub struct ColorRegistryState{
-    pub items: HashMap<String, RegisteredWalls>
+    pub items: HashMap<String, RegisteredWalls>,
+    pub schemes: Vec<WallScheme>,
+    pub current_hash: String,
+    pub is_dark: bool,
+    pub variant: String
 }
 
 #[derive(Deserialize, Debug)]
-struct WallCache{
-    wallpapers: HashMap<String, CacheWall>
+struct WallCache {
+    state: Option<RegistryStateDef>,
+    wallpapers: HashMap<String, CacheWall>,
+}
+
+#[derive(Deserialize, Debug)]
+struct RegistryStateDef{
+    current_hash: String,
+    is_dark: bool,
+    variant: String
 }
 
 #[derive(Deserialize, Debug)]
@@ -42,21 +68,65 @@ struct ColorName{
 #[derive(Debug, Clone)]
 pub struct WallwatchMgr{
     state: Arc<Mutex<ColorRegistryState>>,
-    color_cache_path: PathBuf
+    color_cache_path: PathBuf,
+    scheme_json_path: PathBuf
 }
 
 impl WallwatchMgr{
     pub fn new(cfg_dir: &str) -> Self{
         let mut path = PathBuf::from(cfg_dir);
-        path.push("color_names.json");
-        Self{
+        let mut color_path = path.clone();
+        color_path.push("color_names.json");
+
+        let home = std::env::var("HOME").unwrap_or_else(|_| "home/user".to_string());
+        let scheme_path = PathBuf::from(home).join(".local/state/scheme.json");
+        let mgr = Self{
             state: Arc::new(Mutex::new(ColorRegistryState::default())),
-            color_cache_path: path
-        }
+            color_cache_path: color_path,
+            scheme_json_path: scheme_path
+        };
+        let active_schemes = mgr.load_schemes();
+        mgr.state.lock().unwrap().schemes = active_schemes;
+        mgr
     }
 
     pub fn get_state(&self) -> ColorRegistryState{
         self.state.lock().unwrap().clone()
+    }
+
+    pub fn load_schemes(&self) -> Vec<WallScheme>{
+        if !self.scheme_json_path.exists(){
+            return Vec::new();
+        }
+        if let Ok(content) = std::fs::read_to_string(&self.scheme_json_path){
+            if let Ok(schemes) = serde_json::from_str::<Vec<WallScheme>>(&content){
+                return schemes;
+            }
+            if let Ok(scheme) = serde_json::from_str::<WallScheme>(&content){
+                return vec![scheme];
+            }
+        }
+        Vec::new()
+    }
+
+
+    pub fn parse_hex(hex: &str) -> Color {
+        let hex = hex.trim_start_matches('#');
+        if let Ok(rgb) = u32::from_str_radix(hex, 16) {
+            Color::Rgb(
+                ((rgb >> 16) & 0xFF) as u8,
+                ((rgb >> 8) & 0xFF) as u8,
+                (rgb & 0xFF) as u8,
+            )
+        } else {
+            Color::Reset
+        }
+    }
+
+    pub fn name_lookup(&self, hex: &str) -> String{
+        let clean = hex.trim_start_matches('#').to_lowercase();
+        let cache = self.load_color_cache();
+        cache.0.get(&clean).cloned().unwrap_or_else(|| "Unknown".to_string())
     }
 
     pub fn load_cache_state(&self, registry_json: &str){

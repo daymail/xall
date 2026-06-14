@@ -15,13 +15,12 @@ struct Cli{
     target_plugin: Option<String>,
     #[arg(short = 'r', long = "refresh_cfg", help = "config refresh")]
     refresh_config: bool,
-    #[arg(short = 'd', long = "dev", value_name = "LOCAL_PATH", help = "in-plugin devmake")]
+    #[arg(short = 'd', long = "dev", value_name = "LOCAL_PATH", help = "in-plugin devmake (custom plugin builds)")]
     dev_path: Option<String>,
 }
 
 pub fn initialize(){
     let args = Cli::parse();
-
     let mut cache_mgr = crate::core::xconf::cache::CacheMgr::new();
     if let Some(ref path) = args.dev_path{
         cache_mgr.dev_override(path);
@@ -50,7 +49,7 @@ fn xecute(xapp: &mut XAll){
     if let Err(err) = xapp.run(){
         let _ = crossterm::terminal::disable_raw_mode();
         eprint!("\x1b[1;31m[XALL CORE CRITICAL FAILURE]\x1b[0m Runtime subsystem crashed!");
-        eprintln!(" E-Details: {}", err);
+        eprintln!(" E-INFO: {}", err);
         process::exit(1);
     }
 }

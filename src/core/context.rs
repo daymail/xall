@@ -98,6 +98,9 @@ impl XAllContext{
             KeyCode::Esc =>{
                 self.input_buffer.clear();
                 self.input_mode = InputMode::Normal;
+                self.autocomplete.is_active = false;
+                self.autocomplete.matches.clear();
+                self.autocomplete.selected_idx = 0;
             }
             KeyCode::Char(c) =>{
                 self.input_buffer.push(c);
@@ -139,6 +142,9 @@ impl XAllContext{
                 }
                 self.input_buffer.clear();
                 self.input_mode = InputMode::Normal;
+                self.autocomplete.is_active = false;
+                self.autocomplete.matches.clear();
+                self.autocomplete.selected_idx = 0;
                 if raw_cwd == ":q"{
                     return PluginAction::Quit;
                 }

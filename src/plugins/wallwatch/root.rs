@@ -1,4 +1,5 @@
 mod settings; mod data; mod editor;
+use crossterm::event::KeyEvent;
 use settings::*; use data::*; use editor::*;
 use crate::{
     core::{XAllContext, id::PluginMetadata, notify::{NotifScope, StatusLevel}, xconf::{ast::{PluginDef, XmKeybind}, deserializer::CfgDeserializer}, theme::ColorExt},
@@ -112,7 +113,9 @@ impl XAllPlugin for WallwatchPlugin {
         self.editor.is_open = ctx.state.get("wallwatch", "editor_open") == 1;
         if self.editor.is_open{
             let area = centered_rect(75,75,working_area);
-            self.editor.render_editor(frame, area, ctx);
+            if let Some(ref st) = self.state{
+                self.editor.render_editor(frame, area, ctx, &st.manager);
+            }
         }
     }
 
@@ -132,10 +135,17 @@ impl XAllPlugin for WallwatchPlugin {
                 fix: "Consider processing atleast one wallpaper if this is the only error here. Otherwise, install wallwatch for this to work".to_string()
             });
         }
+        if !Self::home_expand("~/.local/state/scheme.json").exists(){
+            diagnostics.push(DiagnosticPair{
+                is_error: false,
+                issue: "Scheme.json file does not exist or Write to file failed.".to_string(),
+                fix: "Create and populate ~/.local/state/scheme.json.".to_string()
+            });
+        }
         diagnostics
     }
 
-    fn help_docs(&self) -> Vec<String> {
+    fn help(&self) -> Vec<String> {
         let content = include_str!("docs.md");
         content.lines().map(String::from).collect()
     }
@@ -241,6 +251,15 @@ impl XAllPlugin for WallwatchPlugin {
                 toggle_editor_state(c);
             });
         }
+    }
+
+    fn handle_keys(&mut self, key: KeyEvent, ctx: &mut XAllContext) -> bool{
+        if self.editor.is_open{
+            if self.editor.handle_editor_key_events(key, ctx){
+                return true;
+            }
+        }
+        false
     }
 }
 
